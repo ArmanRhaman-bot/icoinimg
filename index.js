@@ -34,7 +34,7 @@ app.get('/api/generate', async (req, res) => {
 
         // ২. অনলাইন থেকে সরাসরি লোগো লোড করা (তোমাকে ডাউনলোড করতে হবে না)
         // নোট: এখানে একটা ডামি লোগো লিঙ্ক দেওয়া আছে। তুমি চাইলে তোমার আসল CGATE লোগোর ডিরেক্ট লিঙ্ক এখানে বসাতে পারো।
-        const logoUrl = 'https://i.ibb.co/6PZ8Z8v/cgate-logo-placeholder.png'; // <-- এখানে তোমার আসল লোগোর লিঙ্ক দিও
+        const logoUrl = 'https://ibb.co.com/HmdNS1W'; // <-- এখানে তোমার আসল লোগোর লিঙ্ক দিও
         try {
             const logo = await loadImage(logoUrl);
             // লোগোটি বাম পাশে বসানো হচ্ছে
