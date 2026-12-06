@@ -1,10 +1,9 @@
 const express = require('express');
-const PImage = require('pureimage');
-const https = require('https');
+const sharp = require('sharp');
+const axios = require('axios');
 const app = express();
 const port = process.env.PORT || 3000;
 
-// Health Check Route
 app.get('/health', (req, res) => {
     res.status(200).send('OK');
 });
@@ -24,52 +23,58 @@ app.get('/api/generate', async (req, res) => {
 
         const width = 800;
         const height = 450;
-        
-        // pureimage এ ক্যানভাস তৈরি
-        const canvas = PImage.make(width, height);
-        const ctx = canvas.getContext('2d');
 
-        // ১. কালো ব্যাকগ্রাউন্ড
-        ctx.fillStyle = '#0a0a0c';
-        ctx.fillRect(0, 0, width, height);
-
-        // ২. লোগো ড্র করা (তোর দেওয়া ডিরেক্ট লিঙ্ক)
+        // ১. অনলাইন থেকে লোগো ডাউনলোড করা (তোর লিঙ্ক)
+        const logoUrl = 'https://i.ibb.co.com/HmdNS1W/cgate.png';
+        let logoBuffer;
         try {
-            const logoUrl = 'https://i.ibb.co.com/HmdNS1W/cgate.png'; // <-- তোর লোগো
+            const response = await axios.get(logoUrl, { responseType: 'arraybuffer' });
+            logoBuffer = Buffer.from(response.data, 'binary');
             
-            // অনলাইন থেকে লোগো ডাউনলোড করে ডিকোড করা
-            const logo = await new Promise((resolve, reject) => {
-                https.get(logoUrl, (res) => {
-                    PImage.decodePNGFromStream(res).then(resolve).catch(reject);
-                }).on('error', reject);
-            });
-            
-            // লোগোটি বাম পাশে বসানো (x, y, width, height)
-            ctx.drawImage(logo, 150, 160, 120, 120); 
-        } catch (e) {
-            console.log("Logo load failed, drawing fallback circle");
-            ctx.beginPath();
-            ctx.arc(210, 220, 60, 0, Math.PI * 2, true);
-            ctx.fillStyle = '#333333';
-            ctx.fill();
-            ctx.strokeStyle = '#888888';
-            ctx.lineWidth = 4;
-            ctx.stroke();
+            // লোগোর সাইজ ছোট করে নিচ্ছি যাতে সুন্দরভাবে বসে
+            logoBuffer = await sharp(logoBuffer).resize(100, 100).toBuffer();
+        } catch (err) {
+            console.log("Logo download failed");
+            // লোগো না পেলে একটা ডামি সার্কেল তৈরি করব
+            logoBuffer = await sharp({
+                create: {
+                    width: 100, height: 100, channels: 4,
+                    background: { r: 51, g: 51, b: 51, alpha: 1 }
+                }
+            }).png().toBuffer();
         }
 
-        // ৩. Amount লেখা 
-        ctx.fillStyle = '#ffffff';
-        ctx.font = 'bold 130pt Sans'; 
-        ctx.fillText(amount.toString(), 300, 220);
+        // ২. SVG দিয়ে টেক্সট এবং ব্যাকগ্রাউন্ড ডিজাইন তৈরি করা
+        const svgImage = `
+        <svg width="${width}" height="${height}" xmlns="http://www.w3.org/2000/svg">
+            <!-- কালো ব্যাকগ্রাউন্ড -->
+            <rect width="100%" height="100%" fill="#0a0a0c"/>
+            
+            <!-- লোগোর জায়গা (এখানে লোগোটা বসবে) -->
+            <rect x="150" y="175" width="100" height="100" fill="transparent" />
+            
+            <!-- Amount টেক্সট -->
+            <text x="280" y="250" font-family="Arial, sans-serif" font-weight="bold" font-size="130" fill="#ffffff">${amount}</text>
+            
+            <!-- Fiat Amount টেক্সট -->
+            <text x="280" y="320" font-family="Arial, sans-serif" font-weight="bold" font-size="55" fill="#ffffff">${currencySymbol}${fiatAmount}</text>
+        </svg>
+        `;
 
-        // ৪. Fiat Amount লেখা
-        ctx.font = 'bold 55pt Sans';
-        ctx.fillText(`${currencySymbol}${fiatAmount}`, 300, 320);
+        // ৩. SVG কে ব্যাকগ্রাউন্ড হিসেবে নেওয়া
+        const svgBuffer = Buffer.from(svgImage);
+        
+        // ৪. লোগো এবং ব্যাকগ্রাউন্ড একসাথে করা
+        const finalImage = await sharp(svgBuffer)
+            .composite([
+                { input: logoBuffer, top: 175, left: 150 } // লোগোটি এখানে বসছে
+            ])
+            .png()
+            .toBuffer();
 
-        // ৫. ইমেজ এনকোড করে পাঠানো
+        // ৫. ইমেজ পাঠিয়ে দেওয়া
         res.set('Content-Type', 'image/png');
-        const buffer = await canvas.encode('png'); 
-        res.send(buffer);
+        res.send(finalImage);
 
     } catch (error) {
         console.error(error);
