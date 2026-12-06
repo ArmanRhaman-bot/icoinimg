@@ -10,69 +10,103 @@ app.get('/health', (req, res) => {
 
 app.get('/api/generate', async (req, res) => {
     try {
-        let amount = parseFloat(req.query.amount) || 100;
-        let fiat = req.query.fiat || 'USD';
+        // ১. কুয়েরি প্যারামিটার রিসিভ করা
+        let amountStr = req.query.amount || "100";
+        let amount = parseFloat(amountStr);
+        let fiat = (req.query.fiat || 'USD').toUpperCase();
         
-        let rate = 0.25;
-        let fiatAmount = (amount * rate).toFixed(2);
+        // Fiat Amount: লিঙ্কে দেওয়া থাকলে সেটাই নিবে, না থাকলে 0.25 দিয়ে গুণ করবে
+        let fiatAmount;
+        if (req.query.fiat_amount) {
+            fiatAmount = parseFloat(req.query.fiat_amount).toFixed(2);
+        } else {
+            fiatAmount = (amount * 0.25).toFixed(2);
+        }
 
+        // ২. কারেন্সি সিম্বল ডিটেকশন
         let currencySymbol = '$';
-        if (fiat === 'EUR') currencySymbol = '€';
+        if (fiat === 'EUR' || fiat === 'EURU') currencySymbol = '€';
         else if (fiat === 'BDT') currencySymbol = '৳';
         else if (fiat === 'INR') currencySymbol = '₹';
 
         const width = 800;
         const height = 450;
 
-        // ১. অনলাইন থেকে লোগো ডাউনলোড করা (তোর লিঙ্ক)
-        const logoUrl = 'https://i.ibb.co.com/HmdNS1W/cgate.png';
+        // ৩. তোর দেওয়া লোগো এবং ব্যাকগ্রাউন্ডের ডিরেক্ট লিঙ্ক
+        const logoUrl = 'https://i.ibb.co.com/5gyNhmZ8/cgate-logo.png'; // লোগোর ডিরেক্ট লিঙ্ক
+        const bgUrl = 'https://i.ibb.co.com/hRSxPYJG/black-bg.jpg'; // ব্যাকগ্রাউন্ডের ডিরেক্ট লিঙ্ক
+
+        // লোগো ডাউনলোড
         let logoBuffer;
         try {
             const response = await axios.get(logoUrl, { responseType: 'arraybuffer' });
             logoBuffer = Buffer.from(response.data, 'binary');
-            
-            // লোগোর সাইজ ছোট করে নিচ্ছি যাতে সুন্দরভাবে বসে
             logoBuffer = await sharp(logoBuffer).resize(100, 100).toBuffer();
         } catch (err) {
-            console.log("Logo download failed");
-            // লোগো না পেলে একটা ডামি সার্কেল তৈরি করব
+            // লোগো লোড না হলে ডামি সার্কেল
             logoBuffer = await sharp({
-                create: {
-                    width: 100, height: 100, channels: 4,
-                    background: { r: 51, g: 51, b: 51, alpha: 1 }
-                }
+                create: { width: 100, height: 100, channels: 4, background: { r: 51, g: 51, b: 51, alpha: 1 } }
             }).png().toBuffer();
         }
 
-        // ২. SVG দিয়ে টেক্সট এবং ব্যাকগ্রাউন্ড ডিজাইন তৈরি করা
+        // ব্যাকগ্রাউন্ড ইমেজ ডাউনলোড
+        let bgBuffer;
+        try {
+            const bgResponse = await axios.get(bgUrl, { responseType: 'arraybuffer' });
+            bgBuffer = Buffer.from(bgResponse.data, 'binary');
+            bgBuffer = await sharp(bgBuffer).resize(width, height, { fit: 'cover' }).toBuffer();
+        } catch (err) {
+            // ব্যাকগ্রাউন্ড লোড না হলে কালো রঙ
+            bgBuffer = await sharp({
+                create: { width: width, height: height, channels: 4, background: { r: 10, g: 10, b: 12, alpha: 1 } }
+            }).png().toBuffer();
+        }
+
+        // ৪. অটো পজিশন (অ্যামাউন্ট বড় হলে টেক্সট বামে সরবে এবং ছোট হবে)
+        let amountFontSize = 130;
+        let textX = 320; 
+        
+        if (amountStr.length > 5) {
+            amountFontSize = 100;
+            textX = 270; 
+        } else if (amountStr.length > 7) {
+            amountFontSize = 80;
+            textX = 240;
+        }
+
+        // রোবোটো ফন্টের লাইভ লিঙ্ক
+        const fontStyle = `@import url('https://fonts.googleapis.com/css2?family=Roboto:wght@700&display=swap'); text { font-family: 'Roboto', Arial, sans-serif; font-weight: 700; }`;
+
+        // ৫. SVG তৈরি 
         const svgImage = `
         <svg width="${width}" height="${height}" xmlns="http://www.w3.org/2000/svg">
-            <!-- কালো ব্যাকগ্রাউন্ড -->
-            <rect width="100%" height="100%" fill="#0a0a0c"/>
+            <style>${fontStyle}</style>
             
-            <!-- লোগোর জায়গা (এখানে লোগোটা বসবে) -->
-            <rect x="150" y="175" width="100" height="100" fill="transparent" />
+            <!-- অ্যামাউন্ট টেক্সট -->
+            <text x="${textX}" y="240" font-size="${amountFontSize}" fill="#ffffff" text-anchor="start">${amountStr}</text>
             
-            <!-- Amount টেক্সট -->
-            <text x="280" y="250" font-family="Arial, sans-serif" font-weight="bold" font-size="130" fill="#ffffff">${amount}</text>
-            
-            <!-- Fiat Amount টেক্সট -->
-            <text x="280" y="320" font-family="Arial, sans-serif" font-weight="bold" font-size="55" fill="#ffffff">${currencySymbol}${fiatAmount}</text>
+            <!-- ফিয়াট অ্যামাউন্ট টেক্সট -->
+            <text x="${textX}" y="315" font-size="55" fill="#ffffff" text-anchor="start">${currencySymbol}${fiatAmount}</text>
         </svg>
         `;
 
-        // ৩. SVG কে ব্যাকগ্রাউন্ড হিসেবে নেওয়া
         const svgBuffer = Buffer.from(svgImage);
         
-        // ৪. লোগো এবং ব্যাকগ্রাউন্ড একসাথে করা
-        const finalImage = await sharp(svgBuffer)
+        // ৬. লোগোর পজিশন ডাইনামিক করা (যাতে বড় অ্যামাউন্টের সাথে না লাগে)
+        let logoX = 150;
+        if (amountStr.length > 5) logoX = 120;
+        if (amountStr.length > 7) logoX = 90;
+
+        // ৭. ব্যাকগ্রাউন্ড + টেক্সট + লোগো কম্পোজ করা
+        const finalImage = await sharp(bgBuffer)
             .composite([
-                { input: logoBuffer, top: 175, left: 150 } // লোগোটি এখানে বসছে
+                { input: svgBuffer, top: 0, left: 0 }, // টেক্সট বসানো
+                { input: logoBuffer, top: 175, left: logoX } // লোগো বসানো
             ])
             .png()
             .toBuffer();
 
-        // ৫. ইমেজ পাঠিয়ে দেওয়া
+        // ৮. ইমেজ রেসপন্স পাঠানো
         res.set('Content-Type', 'image/png');
         res.send(finalImage);
 
